@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Dashboard</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="dashboard-layout">
+  <aside class="sidebar">
+    <div class="sidebar-logo">📚 CourseReg</div>
+    <nav>
+      <a href="#" class="active" onclick="showSection('courses')">All Courses</a>
+      <a href="#" onclick="showSection('enrolled')">My Enrollments</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <span style="font-size:0.75rem;background:#eef2ff;color:#4f46e5;padding:2px 8px;border-radius:99px;font-weight:600;">STUDENT</span>
+        <strong id="sidebar-name" style="display:block;margin-top:4px;"></strong>
+        <span id="sidebar-email" style="font-size:0.75rem;color:rgba(255,255,255,0.4);"></span>
+      </div>
+      <button class="btn btn-secondary" style="width:100%;font-size:0.85rem;margin-top:8px;" onclick="logout()">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div id="alert-box" style="margin-bottom:1rem;"></div>
+
+    <!-- ALL COURSES -->
+    <section id="section-courses">
+      <div class="page-header">
+        <h2>Available Courses</h2>
+        <span id="course-count" style="font-size:0.85rem;color:#6b7280;"></span>
+      </div>
+      <div class="course-grid" id="course-grid">
+        <p class="empty-state">Loading courses...</p>
+      </div>
+    </section>
+
+    <!-- MY ENROLLMENTS -->
+    <section id="section-enrolled" style="display:none;">
+      <div class="page-header"><h2>My Enrolled Courses</h2></div>
+      <div class="course-grid" id="enrolled-grid">
+        <p class="empty-state">Loading...</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireRole("STUDENT");
+  const user = getUser();
+  document.getElementById("sidebar-name").textContent = user.name;
+  document.getElementById("sidebar-email").textContent = user.email;
+
+  let enrolledCourseIds = new Set();
+
+  function showSection(name) {
+    document.getElementById("section-courses").style.display  = name === "courses"  ? "block" : "none";
+    document.getElementById("section-enrolled").style.display = name === "enrolled" ? "block" : "none";
+    document.querySelectorAll(".sidebar nav a").forEach((a, i) => {
+      a.classList.toggle("active", (i === 0 && name === "courses") || (i === 1 && name === "enrolled"));
+    });
+    if (name === "enrolled") loadEnrolled();
+  }
+
+  async function loadCourses() {
+    const grid = document.getElementById("course-grid");
+    try {
+      const [courses, myEnrolled] = await Promise.all([
+        apiFetch("/courses"),
+        apiFetch("/enrollments/my"),
+      ]);
+      enrolledCourseIds = new Set(myEnrolled.map(c => c._id));
+      document.getElementById("course-count").textContent = `${courses.length} course${courses.length !== 1 ? "s" : ""} available`;
+
+      if (!courses.length) {
+        grid.innerHTML = `<p class="empty-state">No courses available yet.</p>`;
+        return;
+      }
+      grid.innerHTML = courses.map(buildCourseCard).join("");
+    } catch (err) {
+      grid.innerHTML = `<p class="empty-state">Failed to load: ${err.message}</p>`;
+    }
+  }
+
+  function buildCourseCard(course) {
+    const isEnrolled = enrolledCourseIds.has(course._id);
+    const hasPrereqs = course.prerequisites && course.prerequisites.length > 0;
+    const teacherName = course.teacherId ? course.teacherId.name : course.instructor;
+
+    const prereqHTML = hasPrereqs
+      ? `<div class="tooltip-wrap" onmouseenter="enableEnroll('${course._id}')">
+           <span class="prereq-icon">!</span>
+           <div class="tooltip-box"><strong>Prerequisites:</strong><br>${course.prerequisites.join(", ")}</div>
+         </div>`
+      : "";
+
+    const btnHTML = isEnrolled
+      ? `<span class="enrolled-label">✓ Enrolled</span>`
+      : `<button class="btn btn-success" id="enroll-btn-${course._id}"
+           ${hasPrereqs ? "disabled" : ""} onclick="enrollCourse('${course._id}')">
+           ${hasPrereqs ? "Hover ℹ to unlock" : "Enroll"}
+         </button>`;
+
+    return `
+      <div class="course-card">
+        <h3>${course.title}</h3>
+        <div class="course-meta">
+          <span class="badge badge-purple">👤 ${teacherName}</span>
+          <span class="badge badge-blue">⏱ ${course.duration}</span>
+        </div>
+        <p class="course-description">${course.description}</p>
+        <div class="course-card-footer">
+          ${prereqHTML}
+          <div style="margin-left:auto;">${btnHTML}</div>
+        </div>
+      </div>`;
+  }
+
+  function enableEnroll(courseId) {
+    const btn = document.getElementById(`enroll-btn-${courseId}`);
+    if (btn && btn.disabled) { btn.disabled = false; btn.textContent = "Enroll"; }
+  }
+
+  async function enrollCourse(courseId) {
+    const alertBox = document.getElementById("alert-box");
+    const btn = document.getElementById(`enroll-btn-${courseId}`);
+    if (btn) { btn.disabled = true; btn.textContent = "Enrolling..."; }
+    try {
+      const data = await apiFetch("/enrollments", {
+        method: "POST",
+        body: JSON.stringify({ courseId }),
+      });
+      showAlert(alertBox, data.message, "success");
+      await loadCourses();
+    } catch (err) {
+      showAlert(alertBox, err.message, "error");
+      if (btn) { btn.disabled = false; btn.textContent = "Enroll"; }
+    }
+  }
+
+  async function loadEnrolled() {
+    const grid = document.getElementById("enrolled-grid");
+    grid.innerHTML = `<p class="empty-state">Loading...</p>`;
+    try {
+      const courses = await apiFetch("/enrollments/my");
+      if (!courses.length) {
+        grid.innerHTML = `<p class="empty-state">You haven't enrolled in any courses yet.</p>`;
+        return;
+      }
+      grid.innerHTML = courses.map(c => `
+        <div class="course-card">
+          <h3>${c.title}</h3>
+          <div class="course-meta">
+            <span class="badge badge-purple">👤 ${c.teacherId ? c.teacherId.name : c.instructor}</span>
+            <span class="badge badge-blue">⏱ ${c.duration}</span>
+            <span class="badge badge-green">✓ Enrolled</span>
+          </div>
+          <p class="course-description">${c.description}</p>
+          ${c.prerequisites?.length ? `<p style="font-size:0.8rem;color:#888;margin-top:6px;">Prerequisites: ${c.prerequisites.join(", ")}</p>` : ""}
+        </div>`).join("");
+    } catch (err) {
+      grid.innerHTML = `<p class="empty-state">Failed to load: ${err.message}</p>`;
+    }
+  }
+
+  loadCourses();
+</script>
+</body>
+</html>

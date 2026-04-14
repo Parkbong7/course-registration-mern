@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teacher Dashboard</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="dashboard-layout">
+  <aside class="sidebar">
+    <div class="sidebar-logo">👨‍🏫 Teacher Panel</div>
+    <nav>
+      <a href="#" class="active" onclick="showSection('courses')">My Courses</a>
+      <a href="#" onclick="showSection('students')">My Students</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <span style="font-size:0.75rem;background:#d1fae5;color:#065f46;padding:2px 8px;border-radius:99px;font-weight:600;">TEACHER</span>
+        <strong id="sidebar-name" style="display:block;margin-top:4px;"></strong>
+        <span id="sidebar-email" style="font-size:0.75rem;color:rgba(255,255,255,0.4);"></span>
+      </div>
+      <button class="btn btn-secondary" style="width:100%;font-size:0.85rem;margin-top:8px;" onclick="logout()">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div id="alert-box" style="margin-bottom:1rem;"></div>
+
+    <!-- MY COURSES -->
+    <section id="section-courses">
+      <div class="page-header">
+        <h2>My Assigned Courses</h2>
+        <span id="course-count" style="font-size:0.85rem;color:#6b7280;"></span>
+      </div>
+
+      <!-- Empty state — waiting for admin -->
+      <div id="no-courses" style="display:none;">
+        <div style="background:#fff;border-radius:12px;border:1px dashed #e5e7eb;padding:3rem;text-align:center;">
+          <div style="font-size:2.5rem;margin-bottom:1rem;">📋</div>
+          <h3 style="font-size:1rem;color:#374151;margin-bottom:0.5rem;">No courses assigned yet</h3>
+          <p style="font-size:0.875rem;color:#9ca3af;">The admin will assign courses to you. Check back soon!</p>
+        </div>
+      </div>
+
+      <div class="course-grid" id="course-grid"></div>
+    </section>
+
+    <!-- MY STUDENTS -->
+    <section id="section-students" style="display:none;">
+      <div class="page-header">
+        <h2>Enrolled Students</h2>
+        <span id="student-count" style="font-size:0.85rem;color:#6b7280;"></span>
+      </div>
+
+      <!-- Filter by course -->
+      <div style="margin-bottom:1rem;">
+        <select id="course-filter" onchange="filterStudents()" style="padding:8px 12px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:0.9rem;color:#374151;outline:none;cursor:pointer;">
+          <option value="">All courses</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Student name</th><th>Email</th><th>Course</th><th>Enrolled on</th></tr>
+          </thead>
+          <tbody id="student-table-body">
+            <tr><td colspan="4" class="empty-state">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireRole("TEACHER");
+  const user = getUser();
+  document.getElementById("sidebar-name").textContent = user.name;
+  document.getElementById("sidebar-email").textContent = user.email;
+
+  let allStudentEnrollments = [];
+
+  function showSection(name) {
+    document.getElementById("section-courses").style.display  = name === "courses"  ? "block" : "none";
+    document.getElementById("section-students").style.display = name === "students" ? "block" : "none";
+    document.querySelectorAll(".sidebar nav a").forEach((a, i) => {
+      a.classList.toggle("active", (i === 0 && name === "courses") || (i === 1 && name === "students"));
+    });
+    if (name === "students") loadStudents();
+  }
+
+  async function loadCourses() {
+    const grid = document.getElementById("course-grid");
+    const noCourses = document.getElementById("no-courses");
+    try {
+      const courses = await apiFetch("/courses/my-assigned");
+      document.getElementById("course-count").textContent =
+        courses.length ? `${courses.length} course${courses.length !== 1 ? "s" : ""} assigned` : "";
+
+      if (!courses.length) {
+        noCourses.style.display = "block";
+        grid.innerHTML = "";
+        return;
+      }
+
+      noCourses.style.display = "none";
+      grid.innerHTML = courses.map(c => `
+        <div class="course-card">
+          <h3>${c.title}</h3>
+          <div class="course-meta">
+            <span class="badge badge-purple">👤 ${c.instructor}</span>
+            <span class="badge badge-blue">⏱ ${c.duration}</span>
+          </div>
+          <p class="course-description">${c.description}</p>
+          ${c.prerequisites?.length
+            ? `<p style="font-size:0.8rem;color:#888;margin-top:6px;"><strong>Prerequisites:</strong> ${c.prerequisites.join(", ")}</p>`
+            : ""}
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid #f3f4f6;">
+            <button class="btn btn-secondary" style="font-size:0.82rem;" onclick="viewStudentsFor('${c._id}','${c.title}')">
+              View enrolled students →
+            </button>
+          </div>
+        </div>`).join("");
+    } catch (err) {
+      grid.innerHTML = `<p class="empty-state">Failed to load: ${err.message}</p>`;
+    }
+  }
+
+  async function loadStudents() {
+    const tbody = document.getElementById("student-table-body");
+    const filter = document.getElementById("course-filter");
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Loading...</td></tr>`;
+    try {
+      allStudentEnrollments = await apiFetch("/enrollments/my-students");
+
+      // Build course filter dropdown
+      const courseMap = {};
+      allStudentEnrollments.forEach(e => {
+        if (e.courseId) courseMap[e.courseId._id] = e.courseId.title;
+      });
+      filter.innerHTML = `<option value="">All courses</option>` +
+        Object.entries(courseMap).map(([id, title]) =>
+          `<option value="${id}">${title}</option>`).join("");
+
+      document.getElementById("student-count").textContent =
+        `${allStudentEnrollments.length} enrollment${allStudentEnrollments.length !== 1 ? "s" : ""}`;
+
+      renderStudentTable(allStudentEnrollments);
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Error: ${err.message}</td></tr>`;
+    }
+  }
+
+  function filterStudents() {
+    const selected = document.getElementById("course-filter").value;
+    const filtered = selected
+      ? allStudentEnrollments.filter(e => e.courseId && e.courseId._id === selected)
+      : allStudentEnrollments;
+    renderStudentTable(filtered);
+  }
+
+  function renderStudentTable(data) {
+    const tbody = document.getElementById("student-table-body");
+    if (!data.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">No students enrolled yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = data.map(e => `
+      <tr>
+        <td><strong>${e.userId?.name || "—"}</strong></td>
+        <td>${e.userId?.email || "—"}</td>
+        <td><span class="badge badge-purple">${e.courseId?.title || "—"}</span></td>
+        <td style="font-size:0.8rem;color:#6b7280;">${new Date(e.createdAt).toLocaleDateString("en-IN", {day:"numeric",month:"short",year:"numeric"})}</td>
+      </tr>`).join("");
+  }
+
+  // Called from "View enrolled students" button on a course card
+  function viewStudentsFor(courseId, courseTitle) {
+    showSection("students");
+    // Wait for students to load, then apply filter
+    setTimeout(() => {
+      document.getElementById("course-filter").value = courseId;
+      filterStudents();
+    }, 600);
+  }
+
+  loadCourses();
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Course Registration System</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <style>
+    .role-selector { display: flex; gap: 10px; margin-bottom: 1.2rem; }
+    .role-card {
+      flex: 1; padding: 12px 8px; border-radius: 10px;
+      border: 2px solid #e5e7eb; text-align: center; cursor: pointer;
+      transition: all 0.18s; background: #fff;
+    }
+    .role-card:hover { border-color: #a5b4fc; background: #f5f3ff; }
+    .role-card.selected { border-color: #4f46e5; background: #eef2ff; }
+    .role-card .role-icon { font-size: 1.6rem; margin-bottom: 4px; }
+    .role-card .role-name { font-size: 0.85rem; font-weight: 600; color: #374151; }
+    .role-card .role-desc { font-size: 0.72rem; color: #9ca3af; margin-top: 2px; }
+    .role-card.selected .role-name { color: #4f46e5; }
+    .admin-note {
+      background: #fef3c7; border: 1px solid #fde68a; border-radius: 8px;
+      padding: 10px 12px; font-size: 0.82rem; color: #92400e; margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+
+<div class="auth-container">
+  <div class="auth-card">
+    <h1 id="form-title">Welcome back</h1>
+    <p class="subtitle" id="form-subtitle">Sign in to your account to continue</p>
+
+    <div id="alert-box"></div>
+
+    <!-- LOGIN FORM -->
+    <div id="login-form">
+      <div class="form-group">
+        <label for="login-email">Email address</label>
+        <input type="email" id="login-email" placeholder="you@example.com" />
+      </div>
+      <div class="form-group">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" placeholder="••••••••" />
+      </div>
+      <button class="btn btn-primary" onclick="handleLogin()">Sign In</button>
+      <div class="auth-switch">
+        New here? <a href="#" onclick="showRegister()">Create an account</a>
+      </div>
+    </div>
+
+    <!-- REGISTER FORM -->
+    <div id="register-form" style="display:none;">
+      <p style="font-size:0.85rem; font-weight:500; color:#374151; margin-bottom:8px;">I am registering as a...</p>
+
+      <div class="role-selector">
+        <div class="role-card selected" id="role-STUDENT" onclick="selectRole('STUDENT')">
+          <div class="role-icon">🎓</div>
+          <div class="role-name">Student</div>
+          <div class="role-desc">Browse &amp; enroll in courses</div>
+        </div>
+        <div class="role-card" id="role-TEACHER" onclick="selectRole('TEACHER')">
+          <div class="role-icon">👨‍🏫</div>
+          <div class="role-name">Teacher</div>
+          <div class="role-desc">View your assigned classes</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="reg-name">Full name</label>
+        <input type="text" id="reg-name" placeholder="John Doe" />
+      </div>
+      <div class="form-group">
+        <label for="reg-email">Email address</label>
+        <input type="email" id="reg-email" placeholder="you@example.com" />
+      </div>
+      <div class="form-group">
+        <label for="reg-password">Password</label>
+        <input type="password" id="reg-password" placeholder="Min. 6 characters" />
+      </div>
+
+      <div class="admin-note">
+        🔒 <strong>Admin?</strong> Admin accounts are managed internally — use the login form with your admin credentials.
+      </div>
+
+      <button class="btn btn-primary" onclick="handleRegister()">Create Account</button>
+      <div class="auth-switch">
+        Already have an account? <a href="#" onclick="showLogin()">Sign in</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  (function () {
+    const token = getToken();
+    const user = getUser();
+    if (token && user) redirectByRole(user.role);
+  })();
+
+  let selectedRole = "STUDENT";
+
+  function selectRole(role) {
+    selectedRole = role;
+    ["STUDENT", "TEACHER"].forEach(r => {
+      document.getElementById("role-" + r).classList.toggle("selected", r === role);
+    });
+  }
+
+  function showRegister() {
+    document.getElementById("login-form").style.display = "none";
+    document.getElementById("register-form").style.display = "block";
+    document.getElementById("form-title").textContent = "Create an account";
+    document.getElementById("form-subtitle").textContent = "Join the Course Registration System";
+    document.getElementById("alert-box").innerHTML = "";
+  }
+
+  function showLogin() {
+    document.getElementById("register-form").style.display = "none";
+    document.getElementById("login-form").style.display = "block";
+    document.getElementById("form-title").textContent = "Welcome back";
+    document.getElementById("form-subtitle").textContent = "Sign in to your account to continue";
+    document.getElementById("alert-box").innerHTML = "";
+  }
+
+  async function handleLogin() {
+    const email    = document.getElementById("login-email").value.trim();
+    const password = document.getElementById("login-password").value;
+    const alertBox = document.getElementById("alert-box");
+    if (!email || !password) return showAlert(alertBox, "Please fill in all fields.", "error");
+    try {
+      const data = await apiFetch("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      saveAuth(data.token, data.user);
+      redirectByRole(data.user.role);
+    } catch (err) {
+      showAlert(alertBox, err.message, "error");
+    }
+  }
+
+  async function handleRegister() {
+    const name     = document.getElementById("reg-name").value.trim();
+    const email    = document.getElementById("reg-email").value.trim();
+    const password = document.getElementById("reg-password").value;
+    const alertBox = document.getElementById("alert-box");
+    if (!name || !email || !password) return showAlert(alertBox, "Please fill in all fields.", "error");
+    try {
+      const data = await apiFetch("/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ name, email, password, role: selectedRole }),
+      });
+      saveAuth(data.token, data.user);
+      redirectByRole(data.user.role);
+    } catch (err) {
+      showAlert(alertBox, err.message, "error");
+    }
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    document.getElementById("login-form").style.display !== "none" ? handleLogin() : handleRegister();
+  });
+</script>
+</body>
+</html>

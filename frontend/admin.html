@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="dashboard-layout">
+  <aside class="sidebar">
+    <div class="sidebar-logo">⚙️ Admin Panel</div>
+    <nav>
+      <a href="#" class="active" onclick="showSection('courses')">Manage Courses</a>
+      <a href="#" onclick="showSection('enrollments')">All Enrollments</a>
+      <a href="#" onclick="showSection('teachers')">Teachers</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <span style="font-size:0.75rem;background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:99px;font-weight:600;">ADMIN</span>
+        <strong id="sidebar-name" style="display:block;margin-top:4px;"></strong>
+      </div>
+      <button class="btn btn-secondary" style="width:100%;font-size:0.85rem;margin-top:8px;" onclick="logout()">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div id="alert-box" style="margin-bottom:1rem;"></div>
+
+    <!-- MANAGE COURSES -->
+    <section id="section-courses">
+      <div class="page-header">
+        <h2>Manage Courses</h2>
+        <button class="btn btn-primary" style="width:auto;" onclick="openModal()">+ Add Course</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Course</th>
+              <th>Instructor</th>
+              <th>Assigned Teacher</th>
+              <th>Duration</th>
+              <th>Prerequisites</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="course-table-body">
+            <tr><td colspan="6" class="empty-state">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ALL ENROLLMENTS -->
+    <section id="section-enrollments" style="display:none;">
+      <div class="page-header"><h2>All Enrollments</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Student</th><th>Email</th><th>Course</th><th>Instructor</th><th>Enrolled</th></tr>
+          </thead>
+          <tbody id="enrollment-table-body">
+            <tr><td colspan="5" class="empty-state">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TEACHERS -->
+    <section id="section-teachers" style="display:none;">
+      <div class="page-header"><h2>Registered Teachers</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Assigned Courses</th></tr>
+          </thead>
+          <tbody id="teacher-table-body">
+            <tr><td colspan="3" class="empty-state">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ADD / EDIT COURSE MODAL -->
+<div class="modal-overlay" id="course-modal">
+  <div class="modal">
+    <h3 id="modal-title">Add New Course</h3>
+
+    <div class="form-group">
+      <label>Title *</label>
+      <input type="text" id="m-title" placeholder="e.g. Introduction to Python" />
+    </div>
+    <div class="form-group">
+      <label>Description *</label>
+      <input type="text" id="m-description" placeholder="Short course description" />
+    </div>
+    <div class="form-group">
+      <label>Instructor name *</label>
+      <input type="text" id="m-instructor" placeholder="e.g. Dr. Smith" />
+    </div>
+    <div class="form-group">
+      <label>Duration *</label>
+      <input type="text" id="m-duration" placeholder="e.g. 6 weeks" />
+    </div>
+    <div class="form-group">
+      <label>Assign Teacher <span style="color:#999;font-weight:400;">(optional)</span></label>
+      <select id="m-teacher">
+        <option value="">— No teacher assigned yet —</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Prerequisites <span style="color:#999;font-weight:400;">(comma-separated, optional)</span></label>
+      <input type="text" id="m-prerequisites" placeholder="e.g. Basic Algebra, HTML & CSS" />
+    </div>
+
+    <div id="modal-alert"></div>
+
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" style="width:auto;" onclick="saveCourse()">Save Course</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireRole("ADMIN");
+  const user = getUser();
+  document.getElementById("sidebar-name").textContent = user.name;
+
+  let editingCourseId = null;
+  let teachersList = [];
+
+  function showSection(name) {
+    ["courses","enrollments","teachers"].forEach(s => {
+      document.getElementById("section-" + s).style.display = s === name ? "block" : "none";
+    });
+    document.querySelectorAll(".sidebar nav a").forEach((a, i) => {
+      a.classList.toggle("active", ["courses","enrollments","teachers"][i] === name);
+    });
+    if (name === "enrollments") loadEnrollments();
+    if (name === "teachers") loadTeachers();
+  }
+
+  async function loadCourses() {
+    const tbody = document.getElementById("course-table-body");
+    try {
+      const courses = await apiFetch("/courses");
+      if (!courses.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="empty-state">No courses yet. Add one!</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = courses.map(c => {
+        const teacher = c.teacherId ? `<span class="badge badge-green">👨‍🏫 ${c.teacherId.name}</span>` : `<span style="color:#9ca3af;font-size:0.82rem;">Unassigned</span>`;
+        return `<tr>
+          <td><strong>${c.title}</strong><br><span style="font-size:0.8rem;color:#666;">${c.description}</span></td>
+          <td>${c.instructor}</td>
+          <td>${teacher}</td>
+          <td>${c.duration}</td>
+          <td>${c.prerequisites?.length ? c.prerequisites.join(", ") : "None"}</td>
+          <td>
+            <div class="action-btns">
+              <button class="btn btn-edit" onclick='openEditModal(${JSON.stringify(c)})'>Edit</button>
+              <button class="btn btn-danger" onclick="deleteCourse('${c._id}')">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join("");
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Error: ${err.message}</td></tr>`;
+    }
+  }
+
+  async function loadTeacherDropdown() {
+    try {
+      teachersList = await apiFetch("/courses/teachers");
+      const select = document.getElementById("m-teacher");
+      select.innerHTML = `<option value="">— No teacher assigned yet —</option>` +
+        teachersList.map(t => `<option value="${t._id}">${t.name} (${t.email})</option>`).join("");
+    } catch (e) {
+      // Fail silently — teacher dropdown is optional
+    }
+  }
+
+  async function openModal() {
+    editingCourseId = null;
+    document.getElementById("modal-title").textContent = "Add New Course";
+    ["m-title","m-description","m-instructor","m-duration","m-prerequisites"].forEach(id => {
+      document.getElementById(id).value = "";
+    });
+    document.getElementById("m-teacher").value = "";
+    document.getElementById("modal-alert").innerHTML = "";
+    await loadTeacherDropdown();
+    document.getElementById("course-modal").classList.add("open");
+  }
+
+  async function openEditModal(course) {
+    editingCourseId = course._id;
+    document.getElementById("modal-title").textContent = "Edit Course";
+    document.getElementById("m-title").value = course.title;
+    document.getElementById("m-description").value = course.description;
+    document.getElementById("m-instructor").value = course.instructor;
+    document.getElementById("m-duration").value = course.duration;
+    document.getElementById("m-prerequisites").value = (course.prerequisites || []).join(", ");
+    document.getElementById("modal-alert").innerHTML = "";
+    await loadTeacherDropdown();
+    document.getElementById("m-teacher").value = course.teacherId ? course.teacherId._id : "";
+    document.getElementById("course-modal").classList.add("open");
+  }
+
+  function closeModal() {
+    document.getElementById("course-modal").classList.remove("open");
+  }
+
+  document.getElementById("course-modal").addEventListener("click", function(e) {
+    if (e.target === this) closeModal();
+  });
+
+  async function saveCourse() {
+    const alertBox   = document.getElementById("modal-alert");
+    const title       = document.getElementById("m-title").value.trim();
+    const description = document.getElementById("m-description").value.trim();
+    const instructor  = document.getElementById("m-instructor").value.trim();
+    const duration    = document.getElementById("m-duration").value.trim();
+    const teacherId   = document.getElementById("m-teacher").value;
+    const prereqRaw   = document.getElementById("m-prerequisites").value.trim();
+
+    if (!title || !description || !instructor || !duration)
+      return showAlert(alertBox, "Please fill in all required fields.", "error");
+
+    const prerequisites = prereqRaw ? prereqRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
+    const body = { title, description, instructor, duration, prerequisites, teacherId: teacherId || null };
+
+    try {
+      if (editingCourseId) {
+        await apiFetch(`/courses/${editingCourseId}`, { method: "PUT", body: JSON.stringify(body) });
+        showAlert(document.getElementById("alert-box"), "Course updated successfully.", "success");
+      } else {
+        await apiFetch("/courses", { method: "POST", body: JSON.stringify(body) });
+        showAlert(document.getElementById("alert-box"), "Course added successfully.", "success");
+      }
+      closeModal();
+      loadCourses();
+    } catch (err) {
+      showAlert(alertBox, err.message, "error");
+    }
+  }
+
+  async function deleteCourse(courseId) {
+    if (!confirm("Delete this course?")) return;
+    try {
+      await apiFetch(`/courses/${courseId}`, { method: "DELETE" });
+      showAlert(document.getElementById("alert-box"), "Course deleted.", "success");
+      loadCourses();
+    } catch (err) {
+      showAlert(document.getElementById("alert-box"), err.message, "error");
+    }
+  }
+
+  async function loadEnrollments() {
+    const tbody = document.getElementById("enrollment-table-body");
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Loading...</td></tr>`;
+    try {
+      const enrollments = await apiFetch("/enrollments/all");
+      if (!enrollments.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-state">No enrollments yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = enrollments.map(e => `
+        <tr>
+          <td>${e.userId?.name || "—"}</td>
+          <td>${e.userId?.email || "—"}</td>
+          <td>${e.courseId?.title || "—"}</td>
+          <td>${e.courseId?.instructor || "—"}</td>
+          <td style="font-size:0.8rem;color:#6b7280;">${new Date(e.createdAt).toLocaleDateString()}</td>
+        </tr>`).join("");
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Error: ${err.message}</td></tr>`;
+    }
+  }
+
+  async function loadTeachers() {
+    const tbody = document.getElementById("teacher-table-body");
+    tbody.innerHTML = `<tr><td colspan="3" class="empty-state">Loading...</td></tr>`;
+    try {
+      const [teachers, courses] = await Promise.all([
+        apiFetch("/courses/teachers"),
+        apiFetch("/courses"),
+      ]);
+      if (!teachers.length) {
+        tbody.innerHTML = `<tr><td colspan="3" class="empty-state">No teachers registered yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = teachers.map(t => {
+        const assigned = courses.filter(c => c.teacherId && c.teacherId._id === t._id);
+        const courseList = assigned.length
+          ? assigned.map(c => `<span class="badge badge-purple" style="margin:2px;">${c.title}</span>`).join(" ")
+          : `<span style="color:#9ca3af;font-size:0.82rem;">No courses assigned</span>`;
+        return `<tr>
+          <td><strong>${t.name}</strong></td>
+          <td>${t.email}</td>
+          <td>${courseList}</td>
+        </tr>`;
+      }).join("");
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="3" class="empty-state">Error: ${err.message}</td></tr>`;
+    }
+  }
+
+  loadCourses();
+</script>
+</body>
+</html>
