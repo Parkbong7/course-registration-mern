@@ -1,7 +1,7 @@
 // js/api.js
 // Shared helpers for making API calls and managing auth tokens
 
-const BASE_URL = "http://localhost:5000/api"; // Change this if your backend runs on a different port
+const BASE_URL = "const BASE_URL = 'https://course-registration-mern.onrender.com/api'"; // Change this if your backend runs on a different port
 
 /**
  * Get the JWT token stored in localStorage.
